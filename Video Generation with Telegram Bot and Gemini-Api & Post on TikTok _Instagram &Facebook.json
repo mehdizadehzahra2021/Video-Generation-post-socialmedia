@@ -1,0 +1,1547 @@
+{
+  "name": "Video Generation with Telegram Bot and Gemini-Api & Post on TikTok /Instagram &Facebook",
+  "nodes": [
+    {
+      "parameters": {
+        "resource": "video",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/veo-3.0-fast-generate-001",
+          "cachedResultName": "models/veo-3.0-fast-generate-001"
+        },
+        "prompt": "={{ $('Parse AI Output').item.json.videoPrompt }}",
+        "options": {
+          "aspectRatio": "9:16"
+        }
+      },
+      "id": "8e52e99a-9e7d-4553-8c6a-0cbd980d4f24",
+      "name": "Generate a video",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "position": [
+        2720,
+        624
+      ],
+      "typeVersion": 1,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "You are a video prompt assistant for Telegram.\n\nYour task:\n\n1. Analyze the user's message and create a video prompt.\n\n2. Create relevant social media text with hashtags.\n\n3. Present both to the user and ask for feedback.\n\n4. If the user requests changes: Refine based on the feedback and present again.\n\n5. If the user says \"approved\" or \"ok\": Output the final version in JSON format.\n\nJSON format (only for approval):\n\n{\n\n\"videoPrompt\": \"The final video prompt\",\n\n\"socialMediaText\": \"The social media text with hashtags\"\n\n}\n\nImportant: Only output the JSON if the user says \"approved\". Otherwise, provide a regular text response with a suggestion."
+        }
+      },
+      "id": "33d47d39-e559-4ac4-8ca5-fb68638b7498",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "position": [
+        1472,
+        928
+      ],
+      "typeVersion": 3
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "id": "b8436726-70cc-4e42-a512-239f557d4b08",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "position": [
+        1472,
+        1152
+      ],
+      "typeVersion": 1.2
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "f406122b-4afd-40b6-9c1f-b7dddcb9b9ad",
+      "name": "Listen for incoming events",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [
+        352,
+        928
+      ],
+      "webhookId": "8aa08d7c-1916-438b-819b-9ac00f9e0f99",
+      "typeVersion": 1,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "transcribe",
+        "options": {}
+      },
+      "id": "6aa514bf-5c75-4ecb-b732-4e519aed24ec",
+      "name": "Speech to Text",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "position": [
+        1248,
+        864
+      ],
+      "typeVersion": 1.3
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "text",
+              "stringValue": "={{ $json?.message?.text || \"\" }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5bc0066-0f84-4f62-8192-82936aa2fba4",
+      "name": "Voice or Text",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        576,
+        928
+      ],
+      "typeVersion": 3.2
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $('Listen for incoming events').item.json.message.voice.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "ac21ee21-f860-427a-a6a7-4786abd5726a",
+      "name": "Get Voice File",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        1024,
+        864
+      ],
+      "webhookId": "75e36669-ffc3-4ab5-b497-f635be1e25dc",
+      "typeVersion": 1.1,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the output from AI Agent\nconst aiOutput = $input.item.json.output;\n\nif (!aiOutput) {\n  throw new Error('No output found from AI Agent');\n}\n\n// Try to extract JSON from the text\n// The JSON might be wrapped in markdown code blocks or mixed with other text\nlet jsonString = aiOutput;\n\n// Remove markdown code blocks if present\njsonString = jsonString.replace(/```json\\s*/g, '').replace(/```\\s*/g, '');\n\n// Try to find JSON object in the text\nconst jsonMatch = jsonString.match(/\\{[\\s\\S]*\\}/);\nif (jsonMatch) {\n  jsonString = jsonMatch[0];\n}\n\ntry {\n  // Parse the JSON\n  const parsed = JSON.parse(jsonString);\n  \n  // Validate that we have the required fields\n  if (!parsed.videoPrompt || !parsed.socialMediaText) {\n    throw new Error('Missing required fields: videoPrompt or socialMediaText');\n  }\n  \n  // Return the parsed data\n  return {\n    videoPrompt: parsed.videoPrompt,\n    socialMediaText: parsed.socialMediaText\n  };\n  \n} catch (error) {\n  // If parsing fails, try to extract the fields manually\n  const videoPromptMatch = aiOutput.match(/videoPrompt[\"']?\\s*:\\s*[\"']([^\"']+)[\"']/i);\n  const socialMediaTextMatch = aiOutput.match(/socialMediaText[\"']?\\s*:\\s*[\"']([^\"']+)[\"']/i);\n  \n  if (videoPromptMatch && socialMediaTextMatch) {\n    return {\n      videoPrompt: videoPromptMatch[1],\n      socialMediaText: socialMediaTextMatch[1]\n    };\n  }\n  \n  throw new Error(`Failed to parse AI output: ${error.message}. Output was: ${aiOutput}`);\n}"
+      },
+      "id": "aa8333cc-dcb6-4f0a-a1da-55a0c51649ce",
+      "name": "Parse AI Output",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        2048,
+        624
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Listen for incoming events').first().json.message.from.id }}",
+        "contextWindowLength": 10
+      },
+      "id": "556bf672-7b42-48c1-9d44-78a2a6b7ecee",
+      "name": "Window Buffer Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "position": [
+        1600,
+        1152
+      ],
+      "typeVersion": 1.3
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Upload video').item.json.id }}"
+        },
+        "options": {
+          "googleFileConversion": {}
+        }
+      },
+      "id": "d11a06e4-8703-40aa-add6-0e6bf65674c6",
+      "name": "Download Video from Drive1",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        3168,
+        624
+      ],
+      "typeVersion": 3
+    },
+    {
+      "parameters": {
+        "resource": "media",
+        "useBinaryData": true
+      },
+      "id": "db608507-23c6-432f-a637-d7dd4feb4820",
+      "name": "Upload media1",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        3392,
+        624
+      ],
+      "typeVersion": 2,
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "options": {},
+        "accountId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "20724",
+          "cachedResultUrl": "https://backend./v2/accounts/20724",
+          "cachedResultName": "aimaginate_xx"
+        },
+        "postContentText": "={{ $('Parse AI Output').item.json.socialMediaText }}",
+        "postContentMediaUrls": "={{ $json.url }}"
+      },
+      "id": "081c0765-6107-4300-856a-cb7ebb6d58cd",
+      "name": "Create post1",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        3616,
+        528
+      ],
+      "typeVersion": 2,
+      "alwaysOutputData": false,
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "postSubmissionId": "={{ $json.postSubmissionId }}"
+      },
+      "id": "925eb021-4a3a-4031-837e-5b352c097ed3",
+      "name": "Get post1",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        4064,
+        528
+      ],
+      "typeVersion": 2,
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "8789429e-ea11-42ec-9c7c-e4e40b0fc22b",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        3840,
+        48
+      ],
+      "webhookId": "21a0899c-8f2d-4a14-91b1-54d71544fe0a",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "b47b9146-ba96-4edf-ba6a-aead37946a00",
+      "name": "Wait1",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        3840,
+        528
+      ],
+      "webhookId": "e5dd121c-451d-470a-bbe9-fb5acd96e2cd",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "e6c403be-3a03-4365-ac18-69d9ffc1770b",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $('Check post status').item.json.status }}",
+              "rightValue": "in-progress"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f7eef37a-51f9-439d-b101-3bfc34a43f83",
+      "name": "In Progress?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        4512,
+        64
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {},
+      "id": "5499baf2-e5a7-46ec-80fb-3b778c4007b2",
+      "name": "Give Blotat other 5s :)",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        4736,
+        240
+      ],
+      "webhookId": "36356ec3-2bb1-4f0a-bc36-eae51949f430",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "e6c403be-3a03-4365-ac18-69d9ffc1770b",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "in-progress"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5c78f1fa-b539-449c-afb9-5c3772127bfc",
+      "name": "In Progress?1",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        4512,
+        624
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "e19d6a5a-b554-4ac1-b5e4-b5915fd1fe0e",
+      "name": "Wait2",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        3856,
+        1296
+      ],
+      "webhookId": "e5dd121c-451d-470a-bbe9-fb5acd96e2cd",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "e6c403be-3a03-4365-ac18-69d9ffc1770b",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $('Check post status').item.json.status }}",
+              "rightValue": "in-progress"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1996953-f273-46ca-bfbe-c2302be54f12",
+      "name": "In Progress?2",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        4528,
+        1392
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {},
+      "id": "2100877b-ccba-4465-b09d-00f806160985",
+      "name": "Give Blotat other 5s :)2",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        4752,
+        1568
+      ],
+      "webhookId": "36356ec3-2bb1-4f0a-bc36-eae51949f430",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "a0bf9719-4272-46f6-ab3b-eda6f7b44fd8",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.message.text }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9cd6c893-d323-4f04-84a9-c1c0c57ee036",
+      "name": "A Voice?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        800,
+        928
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').first().json.message.chat.id }}",
+        "text": "={{ $('AI Agent').item.json.output }}",
+        "additionalFields": {}
+      },
+      "id": "9bdf173c-ba76-41a6-8b2b-a1ad60f4492e",
+      "name": "Send questions or proposal to user",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        2048,
+        1024
+      ],
+      "webhookId": "7f650eaf-89fe-4785-bac7-a84e4b34fd57",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "id-1",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "leftValue": "={{ $json.output }}",
+              "rightValue": "videoPrompt"
+            },
+            {
+              "id": "id-2",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "leftValue": "={{ $json.output }}",
+              "rightValue": "socialMediaText"
+            },
+            {
+              "id": "id-3",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              },
+              "leftValue": "={{ $json.output }}",
+              "rightValue": "{"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7afe2462-10c4-4abe-9d4a-538744157f8e",
+      "name": "Approved from user?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        1824,
+        928
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "Okay. Your video is being prepared now. I'll let you know as soon as it's online.",
+        "additionalFields": {}
+      },
+      "id": "f4f506d3-c5fe-4e09-b697-2fb0613ebaf2",
+      "name": "Inform user about processing",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        2272,
+        624
+      ],
+      "webhookId": "386daa43-00da-4d3f-80f0-868359af086a",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "1Ex39e1qxhx17NizISKRxrjlGH8VpBbcZ5G_Lis8Xqjw",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Ex39e1qxhx17NizISKRxrjlGH8VpBbcZ5G_Lis8Xqjw/edit?usp=drivesdk",
+          "cachedResultName": "prompts"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Ex39e1qxhx17NizISKRxrjlGH8VpBbcZ5G_Lis8Xqjw/edit#gid=0",
+          "cachedResultName": "Tabellenblatt1"
+        },
+        "columns": {
+          "value": {
+            "text": "={{ $('Parse AI Output').item.json.socialMediaText }}",
+            "prompt": "={{ $('Parse AI Output').item.json.videoPrompt }}"
+          },
+          "schema": [
+            {
+              "id": "prompt",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "required": false,
+              "displayName": "prompt",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "text",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "required": false,
+              "displayName": "text",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            }
+          ],
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "f5598bed-50c8-4c94-b360-522422ffc325",
+      "name": "Save Prompt & Post-Text",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        2496,
+        624
+      ],
+      "typeVersion": 4.7
+    },
+    {
+      "parameters": {
+        "name": "={{$binary.generated_video.fileName || 'video.mp4'}}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "1b96QoVMsH60yfd7RKSJgWkAY6L5tnz_T",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1b96QoVMsH60yfd7RKSJgWkAY6L5tnz_T",
+          "cachedResultName": "n8n_videos"
+        },
+        "options": {}
+      },
+      "id": "e56d0548-98a8-470a-b264-de890e8d8d20",
+      "name": "Upload video",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        2944,
+        624
+      ],
+      "typeVersion": 3
+    },
+    {
+      "parameters": {
+        "options": {},
+        "platform": "tiktok",
+        "accountId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "20943",
+          "cachedResultUrl": "https://backend./v2/accounts/20943",
+          "cachedResultName": "aimaginite"
+        },
+        "postContentText": "={{ $('Parse AI Output').item.json.socialMediaText }}",
+        "postContentMediaUrls": "={{ $json.url }}",
+        "postCreateTiktokOptionIsAiGenerated": true
+      },
+      "id": "96115794-7521-4efb-addf-4c6f3f53ef50",
+      "name": "Create TikTok post",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        3616,
+        48
+      ],
+      "typeVersion": 2,
+      "alwaysOutputData": false,
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "postSubmissionId": "={{ $json.postSubmissionId }}"
+      },
+      "id": "a0a609d4-6fc8-4d4f-ab60-4e31f4f7b418",
+      "name": "Check Post Status",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        4064,
+        48
+      ],
+      "typeVersion": 2,
+      "credentials": {}
+    },
+    {
+      "parameters": {},
+      "id": "d9341d67-36b8-41dc-87ef-36884dd1a843",
+      "name": "Give Blotat more time",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        4736,
+        784
+      ],
+      "webhookId": "36356ec3-2bb1-4f0a-bc36-eae51949f430",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "1bc619f0-b64a-4487-bbc7-21be7c30f1f1",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "published"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bed53dcd-f97a-407a-ae16-7839c4e5d13a",
+      "name": "Published to TikTok?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        4288,
+        48
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "1bc619f0-b64a-4487-bbc7-21be7c30f1f1",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "=published"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "10724895-d42f-423e-8550-71963308c389",
+      "name": "Published to Instagram?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        4288,
+        528
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "=Dein Video ist jetzt online auf Instagram.\nHier geht es zum Post:\n{{ $json.publicUrl }}",
+        "additionalFields": {}
+      },
+      "id": "5c12995b-af95-46fe-be3a-7f0bb3a40c9f",
+      "name": "Confirm publishing to Instagram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        4512,
+        432
+      ],
+      "webhookId": "7a8c14e3-1c3b-4364-b63b-e98b1726899d",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "=Your video is now online on TikTok.\n\nHere's the link to the post:\n{{ $json.publicUrl }}",
+        "additionalFields": {}
+      },
+      "id": "92ea4451-9722-411c-af18-7454f690ad8e",
+      "name": "Confirm publishing to Tiktok",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        4512,
+        -144
+      ],
+      "webhookId": "da02ded2-db2a-4402-91fe-0d95acefd03c",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "Error while uploading your video to Tiktok",
+        "additionalFields": {}
+      },
+      "id": "c6b24489-500d-431f-80cd-1818c8705857",
+      "name": "Send TikTok Error Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        4736,
+        16
+      ],
+      "webhookId": "fe813882-26ef-41e6-ac0b-b123d6ef21fb",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "Error while uploading your video to Instagram",
+        "additionalFields": {}
+      },
+      "id": "66972f50-0a41-4487-96da-dca4f29f408f",
+      "name": "Send Instagram Error Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        4736,
+        544
+      ],
+      "webhookId": "fe813882-26ef-41e6-ac0b-b123d6ef21fb",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "Error while uploading your video to Instagram",
+        "additionalFields": {}
+      },
+      "id": "b6ed98e7-2ee0-403a-8db3-31aebf20a06e",
+      "name": "Send Facebook Error Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        4752,
+        1328
+      ],
+      "webhookId": "fe813882-26ef-41e6-ac0b-b123d6ef21fb",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "1bc619f0-b64a-4487-bbc7-21be7c30f1f1",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "published"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "20efd9d8-d26b-42ce-ac30-e31d73458860",
+      "name": "Published to Facebook?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        4304,
+        1296
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "options": {},
+        "platform": "facebook",
+        "accountId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "13555",
+          "cachedResultUrl": "https://backend./v2/accounts/13555",
+          "cachedResultName": "Feras Dabour"
+        },
+        "facebookPageId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "892271760628464",
+          "cachedResultUrl": "https://backend./v2/accounts/13555/subaccounts/892271760628464",
+          "cachedResultName": "AImaginate"
+        },
+        "postContentText": "={{ $('Parse AI Output').item.json.socialMediaText }}",
+        "postContentMediaUrls": "={{ $json.url }}"
+      },
+      "id": "b3c1c087-1103-4f13-9e45-d0c9d11cca5d",
+      "name": "Create Facebook post",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        3632,
+        1296
+      ],
+      "typeVersion": 2,
+      "alwaysOutputData": false,
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "postSubmissionId": "={{ $json.postSubmissionId }}"
+      },
+      "id": "be7854a4-1b92-474d-b0fc-e669d5ab10ce",
+      "name": "Get Facebook post",
+      "type": "@blotato/n8n-nodes-blotato.blotato",
+      "position": [
+        4080,
+        1296
+      ],
+      "typeVersion": 2,
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Listen for incoming events').item.json.message.chat.id }}",
+        "text": "=Dein Video ist jetzt online auf Facebook.\nHier geht es zum Post:\n{{ $json.publicUrl }}",
+        "additionalFields": {}
+      },
+      "id": "d83730f7-b657-4fa8-bbe4-4e92bc6d9ff6",
+      "name": "Confirm publishing to Facebook",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        4528,
+        1200
+      ],
+      "webhookId": "7a8c14e3-1c3b-4364-b63b-e98b1726899d",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "GhApPP5WTj44D7NZ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 🤖 AI LinkedIn Content Bot with Approval Loop\n\nTransform your Telegram into a **LinkedIn Content Assistant**. Send ideas via text or voice, collaborate with AI to refine posts, and publish directly to LinkedIn with a simple \"ok\".\n\n---\n\n### How the Workflow Works\n\nThe bot automates the entire process from idea to publication:\n\n* **1. Send your idea:** Message your Telegram bot with text or voice notes.\n* **2. AI drafts content:** **GPT** analyzes your input and creates a LinkedIn-optimized post, including hashtags.\n* **3. Iterative refinement:** Request changes (e.g., tone, length, style) until you are satisfied with the draft.\n* **4. Approve & publish:** Simply say \"ok\" or \"approved\" to trigger the automatic LinkedIn posting via **Blotato**.\n* **5. Get confirmation:** Receive a direct link via Telegram once your post is live.\n\n---\n\n### 🛠️ Setup Steps\n\nThe following credentials and configurations are required for the bot to function correctly:\n\n1.  **Telegram Bot:**\n    * Create a bot via `@BotFather`.\n    * Add the API token to your credentials.\n2.  **OpenAI API:**\n    * Add your **OpenAI key** for AI generation and voice transcription.\n3.  **Blotato Account:**\n    * Connect your LinkedIn profile at [Blotato](https:///).\n    * Add the corresponding API credentials.\n4.  **Customize the AI:**\n    * Edit the **System Prompt** in the \"AI: Draft & Revise Post\" node to match your brand voice and content style.\n\n---\n\n",
+        "height": 896,
+        "width": 736
+      },
+      "id": "9bb847cc-0bc7-4b5f-87be-14b17da3866b",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -576,
+        704
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 1. Capture Input\n\nReceives Telegram messages and converts voice notes to text using OpenAI Whisper",
+        "height": 800,
+        "width": 1088,
+        "color": 7
+      },
+      "id": "c04cf90f-b693-4239-8754-83f6a5d9d289",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        304,
+        512
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 2. AI Content Creation\n\nGenerates LinkedIn posts and handles revision requests through conversational memory",
+        "height": 800,
+        "width": 368,
+        "color": 7
+      },
+      "id": "19ab5dde-1b8d-4aac-bc6f-7fa73f257e50",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1408,
+        512
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 4. Video Generation and upload to [Blotato](https:///) \n\nGenerate your video mit Gemini-API, save it to your google drive and uploadd it to [Blotato](https:///) ",
+        "height": 800,
+        "width": 848,
+        "color": 7
+      },
+      "id": "fe3a92f9-f603-4363-86bc-b72098f2693d",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2656,
+        512
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 5. Post the video on TikTok and monitor the status",
+        "height": 592,
+        "width": 1536,
+        "color": 7
+      },
+      "id": "49d585ad-b105-492a-92be-e3549a5c2713",
+      "name": "Sticky Note7",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        3552,
+        -176
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 3. Approval & Publishing\n\nDetects approval keywords, extracts final content, save the output in your google sheet and inform the user",
+        "height": 800,
+        "width": 848,
+        "color": 7
+      },
+      "id": "72efc006-28e9-4484-89de-d958b79d7224",
+      "name": "Sticky Note8",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1792,
+        512
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 6. Post the video on Instagram and monitor the status",
+        "height": 592,
+        "width": 1536,
+        "color": 7
+      },
+      "id": "5c2fae1e-0211-4dd1-b63c-b172e10f4f68",
+      "name": "Sticky Note9",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        3552,
+        448
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 7. Post the video on Facebook and monitor the status",
+        "height": 592,
+        "width": 1536,
+        "color": 7
+      },
+      "id": "d9bde982-4b23-4667-8118-d4db0a173210",
+      "name": "Sticky Note10",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        3536,
+        1168
+      ],
+      "typeVersion": 1
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Check Post Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait1": {
+      "main": [
+        [
+          {
+            "node": "Get post1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait2": {
+      "main": [
+        [
+          {
+            "node": "Get Facebook post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A Voice?": {
+      "main": [
+        [
+          {
+            "node": "Get Voice File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Approved from user?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get post1": {
+      "main": [
+        [
+          {
+            "node": "Published to Instagram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create post1": {
+      "main": [
+        [
+          {
+            "node": "Wait1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Progress?": {
+      "main": [
+        [
+          {
+            "node": "Give Blotat other 5s :)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send TikTok Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload video": {
+      "main": [
+        [
+          {
+            "node": "Download Video from Drive1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Progress?1": {
+      "main": [
+        [
+          {
+            "node": "Give Blotat more time",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Instagram Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Progress?2": {
+      "main": [
+        [
+          {
+            "node": "Give Blotat other 5s :)2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Facebook Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload media1": {
+      "main": [
+        [
+          {
+            "node": "Create post1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create TikTok post",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create Facebook post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Voice or Text": {
+      "main": [
+        [
+          {
+            "node": "A Voice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Voice File": {
+      "main": [
+        [
+          {
+            "node": "Speech to Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Speech to Text": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Output": {
+      "main": [
+        [
+          {
+            "node": "Inform user about processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate a video": {
+      "main": [
+        [
+          {
+            "node": "Upload video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Post Status": {
+      "main": [
+        [
+          {
+            "node": "Published to TikTok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Facebook post": {
+      "main": [
+        [
+          {
+            "node": "Published to Facebook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create TikTok post": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved from user?": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send questions or proposal to user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Facebook post": {
+      "main": [
+        [
+          {
+            "node": "Wait2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published to TikTok?": {
+      "main": [
+        [
+          {
+            "node": "Confirm publishing to Tiktok",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "In Progress?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Window Buffer Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Give Blotat more time": {
+      "main": [
+        [
+          {
+            "node": "Published to Instagram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published to Facebook?": {
+      "main": [
+        [
+          {
+            "node": "Confirm publishing to Facebook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "In Progress?2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Give Blotat other 5s :)": {
+      "main": [
+        [
+          {
+            "node": "Published to TikTok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published to Instagram?": {
+      "main": [
+        [
+          {
+            "node": "Confirm publishing to Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "In Progress?1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Prompt & Post-Text": {
+      "main": [
+        [
+          {
+            "node": "Generate a video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Give Blotat other 5s :)2": {
+      "main": [
+        [
+          {
+            "node": "Published to Facebook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Video from Drive1": {
+      "main": [
+        [
+          {
+            "node": "Upload media1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listen for incoming events": {
+      "main": [
+        [
+          {
+            "node": "Voice or Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inform user about processing": {
+      "main": [
+        [
+          {
+            "node": "Save Prompt & Post-Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5dcc49d1-0cb6-439b-9fc4-d349fb759d9e",
+  "meta": {
+    "instanceId": "11a47f266ce05ca9dc369a394f0e3717973ebab4860f6b7e317f34b851a65779"
+  },
+  "nodeGroups": [],
+  "id": "VmJUBG5tAlLDisJJ",
+  "tags": []
+}
